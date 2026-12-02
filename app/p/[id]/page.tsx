@@ -121,13 +121,14 @@ export default async function ProductSharePage({ params }: PageProps) {
           <p className="text-xs text-[#555] mt-1">規格：{item.multi_spec}</p>
         )}
 
-        <div className="mt-4 flex items-end justify-between gap-4 border-y border-slate-200 py-4">
-          <div className="flex-1 flex flex-col items-start gap-2.5">
-            <img
-              src={item.image_url}
-              alt={item.name}
-              className="w-36 h-36 object-contain bg-white self-center"
-            />
+        <div className="mt-4 border-y border-slate-200 py-4">
+          <img
+            src={item.image_url}
+            alt={item.name}
+            className="w-48 h-48 object-contain bg-white mx-auto"
+          />
+
+          <div className="mt-4 flex items-end justify-between gap-4">
             <div className="border border-[#5b84b1] bg-white text-[#3a6491] px-2.5 py-1 text-[11px] font-bold leading-tight text-center">
               <div>活動至 {formatShortDate(item.campaign_end)} 止</div>
               <div>
@@ -135,32 +136,32 @@ export default async function ProductSharePage({ params }: PageProps) {
                 {unitLabel}成團 —
               </div>
             </div>
-          </div>
 
-          <div className="shrink-0 text-right tabular-nums leading-none">
-            {saved > 0 && (
-              <>
-                <div className="text-xl font-bold text-[#111]">
-                  {formatCommaPrice(orig)}
-                </div>
-                <div className="text-xl font-extrabold text-[#d61f2c] mt-0.5">
-                  -{formatCommaPrice(saved)}
-                </div>
-                <div className="border-t-2 border-[#222] my-1.5" />
-              </>
-            )}
-            <div className="flex items-baseline justify-end text-[#111] font-black">
-              <span className="text-lg font-extrabold mr-0.5 self-start mt-0.5">
-                $
-              </span>
-              <span className="text-4xl leading-none">
-                {formatCommaPrice(price)}
-              </span>
-              {item.unit && (
-                <span className="text-xs font-bold text-[#333] ml-0.5">
-                  /{item.unit}
-                </span>
+            <div className="shrink-0 text-right tabular-nums leading-none">
+              {saved > 0 && (
+                <>
+                  <div className="text-xl font-bold text-[#111]">
+                    {formatCommaPrice(orig)}
+                  </div>
+                  <div className="text-xl font-extrabold text-[#d61f2c] mt-0.5">
+                    -{formatCommaPrice(saved)}
+                  </div>
+                  <div className="border-t-2 border-[#222] my-1.5" />
+                </>
               )}
+              <div className="flex items-baseline justify-end text-[#111] font-black">
+                <span className="text-lg font-extrabold mr-0.5 self-start mt-0.5">
+                  $
+                </span>
+                <span className="text-4xl leading-none">
+                  {formatCommaPrice(price)}
+                </span>
+                {item.unit && (
+                  <span className="text-xs font-bold text-[#333] ml-0.5">
+                    /{item.unit}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -171,17 +172,6 @@ export default async function ProductSharePage({ params }: PageProps) {
         >
           立即開啟中油 Pay 下單
         </a>
-
-        <p className="mt-2.5 text-[11px] text-slate-500 text-center leading-relaxed">
-          若點擊後未自動開啟中油 Pay，請點右上角「…」改用手機預設瀏覽器開啟
-        </p>
-
-        <Link
-          href="/"
-          className="mt-3 block w-full py-2 border border-[#c7c7c7] bg-white hover:bg-slate-100 text-slate-600 text-center text-xs font-bold"
-        >
-          瀏覽全部當期團購商品
-        </Link>
       </div>
     </main>
   );

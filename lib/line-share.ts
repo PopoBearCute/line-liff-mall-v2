@@ -1,9 +1,4 @@
-import {
-  DmItem,
-  formatCommaPrice,
-  formatShortDate,
-  splitBrandAndTitle,
-} from "./dm-types";
+import { DmItem } from "./dm-types";
 
 export const PUBLIC_SITE_ORIGIN = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://cpcmall.shop"
@@ -43,39 +38,22 @@ export function buildProductCardImageUrl(
   )}`;
 }
 
-export function buildLineShareText(
-  item: DmItem,
-  options?: { includeUrl?: boolean }
-): string {
-  const price = Number(item.group_buy_price ?? 0);
-  const unit = item.unit ? `/${item.unit}` : "";
-  const rawTitle = splitBrandAndTitle(item.name).title.trim();
-  const shortTitle =
-    rawTitle.length > 28 ? `${rawTitle.slice(0, 27)}…` : rawTitle;
-
-  const line1 = `🔥 團購 $${formatCommaPrice(price)}${unit}｜${shortTitle}`;
-
-  if (options?.includeUrl === false) {
-    return line1;
-  }
-
-  return `${line1}\n${buildProductSharePageUrl(item.omo_id)}`;
+export function buildLineShareText(item: DmItem): string {
+  return buildProductSharePageUrl(item.omo_id);
 }
 
 export function buildLineNativeShareUrl(
   item: DmItem,
   isMobile: boolean
 ): string {
+  const sharePageUrl = buildProductSharePageUrl(item.omo_id);
   if (isMobile) {
-    const text = buildLineShareText(item, { includeUrl: true });
-    return `https://line.me/R/share?text=${encodeURIComponent(text)}`;
+    return `https://line.me/R/share?text=${encodeURIComponent(sharePageUrl)}`;
   }
 
-  const sharePageUrl = buildProductSharePageUrl(item.omo_id);
-  const text = buildLineShareText(item, { includeUrl: false });
   return `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(
     sharePageUrl
-  )}&text=${encodeURIComponent(text)}`;
+  )}`;
 }
 
 /** Synchronously trigger zero-login native LINE share without blocking popups. */
