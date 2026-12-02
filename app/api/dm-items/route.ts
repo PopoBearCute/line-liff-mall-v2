@@ -32,7 +32,8 @@ export async function GET(request: Request) {
       .eq("is_active", true)
       .lte("campaign_start", today)
       .gte("campaign_end", today)
-      .order("campaign_end", { ascending: true })
+      .order("campaign_start", { ascending: false })
+      .order("campaign_end", { ascending: false })
       .order("omo_id", { ascending: false });
 
     let requestedIds: number[] | null = null;

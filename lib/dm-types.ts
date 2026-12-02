@@ -49,6 +49,26 @@ export function formatPrice(n: number | string | null | undefined): string {
   return Number.isInteger(num) ? String(num) : num.toFixed(0);
 }
 
+/** Format rounded integer price with thousand-separator commas. */
+export function formatCommaPrice(n: number | string | null | undefined): string {
+  const num = Math.round(Number(n ?? 0));
+  if (Number.isNaN(num)) return "0";
+  return num.toLocaleString("en-US");
+}
+
+/** Split leading 【Brand】 tag from product title, falling back to default label. */
+export function splitBrandAndTitle(rawName: string): {
+  brand: string;
+  title: string;
+} {
+  const cleaned = rawName.trim();
+  const match = cleaned.match(/^[^\w\u4e00-\u9fa5【\[]*【([^】]+)】\s*(.+)$/);
+  if (match) {
+    return { brand: match[1].trim(), title: match[2].trim() };
+  }
+  return { brand: "中油行動商城嚴選", title: cleaned };
+}
+
 /** Compute integer discount percentage (e.g. 23 for 23% off), or 0 if none. */
 export function calcDiscountPct(
   orig: number | null | undefined,

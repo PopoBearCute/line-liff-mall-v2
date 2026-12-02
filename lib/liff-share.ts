@@ -34,6 +34,30 @@ declare global {
 }
 
 let liffInitPromise: Promise<boolean> | null = null;
+let liffReady = false;
+
+export function isLiffReady(): boolean {
+  return liffReady;
+}
+
+function cleanOAuthQueryParams(): void {
+  try {
+    const url = new URL(window.location.href);
+    const oauthKeys = ["code", "state", "liffClientId", "liffRedirectUri", "liff.state"];
+    let changed = false;
+    for (const k of oauthKeys) {
+      if (url.searchParams.has(k)) {
+        url.searchParams.delete(k);
+        changed = true;
+      }
+    }
+    if (changed) {
+      window.history.replaceState({}, "", url.toString());
+    }
+  } catch {
+    // ignore invalid URL
+  }
+}
 
 async function waitForLiffGlobal(timeoutMs = 1500): Promise<boolean> {
   if (typeof window === "undefined") return false;
@@ -46,9 +70,10 @@ async function waitForLiffGlobal(timeoutMs = 1500): Promise<boolean> {
   return false;
 }
 
-/** Lazily initialize LIFF only when the user actually triggers a LINE action. */
+/** Lazily initialize LIFF without blocking initial page rendering. */
 export async function ensureLiffInit(): Promise<boolean> {
   if (typeof window === "undefined") return false;
+  if (liffReady) return true;
   if (liffInitPromise) return liffInitPromise;
 
   liffInitPromise = (async () => {
@@ -59,6 +84,8 @@ export async function ensureLiffInit(): Promise<boolean> {
     }
     try {
       await window.liff.init({ liffId: LIFF_ID });
+      liffReady = true;
+      cleanOAuthQueryParams();
       return true;
     } catch (err) {
       console.warn("[LIFF] Lazy init failed:", err);
@@ -176,16 +203,22 @@ export type ShareResult =
 
 /** Share a single item to LINE using shareTargetPicker when available, or signal QR fallback. */
 export async function shareProductToLine(item: DmItem): Promise<ShareResult> {
-  const initialized = await ensureLiffInit();
-  if (!initialized || !window.liff) {
-    return { status: "need_mobile_qr" };
+  if (!liffReady) {
+    const initialized = await ensureLiffInit();
+    if (!initialized || !window.liff) {
+      return { status: "need_mobile_qr" };
+    }
   }
 
   const liff = window.liff;
+  if (!liff) {
+    return { status: "need_mobile_qr" };
+  }
 
   if (!liff.isLoggedIn()) {
     sessionStorage.setItem(PENDING_SHARE_KEY, String(item.omo_id));
-    liff.login({ redirectUri: window.location.href });
+    const cleanRedirectUri = `${window.location.origin}${window.location.pathname}`;
+    liff.login({ redirectUri: cleanRedirectUri });
     return { status: "redirecting" };
   }
 

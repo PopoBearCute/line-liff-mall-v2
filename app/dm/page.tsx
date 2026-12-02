@@ -8,12 +8,14 @@ import { ArrowLeft, Copy, Printer, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   DmItem,
-  calcDiscountPct,
-  formatPrice,
+  formatCommaPrice,
   formatShortDate,
+  splitBrandAndTitle,
 } from "@/lib/dm-types";
 
 const STATION_STORAGE_KEY = "dm_station_name";
+
+type Density = 4 | 6 | 8;
 
 function chunkItems<T>(arr: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -31,7 +33,7 @@ function DmPrintContent() {
   const [items, setItems] = useState<DmItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [perPage, setPerPage] = useState<4 | 8>(8);
+  const [perPage, setPerPage] = useState<Density>(6);
   const [densityInitialized, setDensityInitialized] = useState(false);
   const [stationName, setStationName] = useState("");
 
@@ -58,7 +60,9 @@ function DmPrintContent() {
           const loaded: DmItem[] = data.items || [];
           setItems(loaded);
           if (!densityInitialized) {
-            setPerPage(loaded.length <= 4 ? 4 : 8);
+            if (loaded.length <= 4) setPerPage(4);
+            else if (loaded.length <= 6) setPerPage(6);
+            else setPerPage(8);
             setDensityInitialized(true);
           }
         }
@@ -91,7 +95,7 @@ function DmPrintContent() {
     if (items.length === 0) return "";
     const starts = items.map((i) => i.campaign_start).sort();
     const ends = items.map((i) => i.campaign_end).sort();
-    return `${formatShortDate(starts[0])} ～ ${formatShortDate(ends[ends.length - 1])}`;
+    return `${starts[0].replace(/-/g, "/")}～${ends[ends.length - 1].replace(/-/g, "/")}`;
   }, [items]);
 
   const pages = useMemo(() => chunkItems(items, perPage), [items, perPage]);
@@ -99,7 +103,7 @@ function DmPrintContent() {
   if (isLoading) {
     return (
       <div className="dm-state">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-2" />
+        <Loader2 className="w-8 h-8 animate-spin text-[#005eb8] mb-2" />
         <p>正在產生 A4 團購型錄...</p>
       </div>
     );
@@ -108,12 +112,12 @@ function DmPrintContent() {
   if (error) {
     return (
       <div className="dm-state">
-        <p className="font-bold text-red-600 text-lg">⚠️ 載入失敗</p>
+        <p className="font-bold text-[#b81d33] text-lg">⚠️ 載入失敗</p>
         <p className="text-sm text-slate-500 mt-1">{error}</p>
         <button
           type="button"
           onClick={() => router.push("/")}
-          className="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold cursor-pointer"
+          className="mt-4 px-4 py-2 bg-[#005eb8] text-white text-sm font-bold cursor-pointer"
         >
           返回選品頁
         </button>
@@ -131,7 +135,7 @@ function DmPrintContent() {
         <button
           type="button"
           onClick={() => router.push("/")}
-          className="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold cursor-pointer"
+          className="mt-4 px-4 py-2 bg-[#005eb8] text-white text-sm font-bold cursor-pointer"
         >
           返回選品頁
         </button>
@@ -159,14 +163,20 @@ function DmPrintContent() {
           </div>
 
           <div className="dm-toolbar-controls">
-            {/* Density Switch */}
             <div className="dm-density-group" role="group" aria-label="每頁密度">
               <button
                 type="button"
                 onClick={() => setPerPage(4)}
                 className={`dm-density-btn ${perPage === 4 ? "is-active" : ""}`}
               >
-                每頁 4 品（大圖）
+                每頁 4 品（大格）
+              </button>
+              <button
+                type="button"
+                onClick={() => setPerPage(6)}
+                className={`dm-density-btn ${perPage === 6 ? "is-active" : ""}`}
+              >
+                每頁 6 品（標準）
               </button>
               <button
                 type="button"
@@ -177,7 +187,6 @@ function DmPrintContent() {
               </button>
             </div>
 
-            {/* Station Name */}
             <input
               type="text"
               value={stationName}
@@ -207,112 +216,119 @@ function DmPrintContent() {
         </div>
       </div>
 
-      {/* A4 Portrait Pages */}
+      {/* A4 Portrait Pages (Costco MVM Style) */}
       <div className="dm-pages">
         {pages.map((pageItems, pageIdx) => (
           <section
             key={pageIdx}
-            className={`dm-sheet ${perPage === 4 ? "dm-sheet-4" : "dm-sheet-8"}`}
+            className={`dm-sheet dm-sheet-${perPage}`}
           >
-            {/* Header Banner */}
+            {/* Header */}
             {pageIdx === 0 ? (
-              <header className="dm-banner">
-                <div className="dm-banner-brand">
-                  <img
-                    src="/mall-icon.png"
-                    alt="中油行動商城"
-                    className="dm-banner-logo"
-                  />
-                  <div>
-                    <h1 className="dm-banner-title">中油行動商城 團購優惠特報</h1>
-                    <p className="dm-banner-sub">
-                      {stationName.trim()
-                        ? `${stationName.trim()} 嚴選推薦 · `
-                        : ""}
-                      活動期間：{dateSummary}
-                    </p>
+              <header className="dm-mvm-header">
+                <div className="dm-crimson-bar">
+                  <div className="dm-crimson-left">
+                    <img
+                      src="/mall-icon.png"
+                      alt="中油行動商城"
+                      className="dm-crimson-logo"
+                    />
+                    <span className="dm-crimson-title">
+                      中油 PAY 行動商城｜團購會員優惠特報
+                    </span>
                   </div>
+                  {stationName.trim() && (
+                    <span className="dm-station-tag">
+                      {stationName.trim()} 嚴選推薦
+                    </span>
+                  )}
                 </div>
-                <div className="dm-banner-tip">掃描各商品 QR Code 立即下單</div>
+                <p className="dm-mvm-notice">
+                  {dateSummary}【中油行動商城團購限定】數量有限售完為止。各品項之實際庫存與售價，一律以中油 PAY 行動商城實際標示為準。
+                </p>
               </header>
             ) : (
-              <header className="dm-sub-banner">
+              <header className="dm-mvm-subheader">
                 <span>
-                  中油行動商城 團購優惠特報
-                  {stationName.trim() ? `｜${stationName.trim()}` : ""}
+                  中油 PAY 行動商城｜團購會員優惠特報
+                  {stationName.trim() ? `（${stationName.trim()}）` : ""}
                 </span>
                 <span>活動期間：{dateSummary}</span>
               </header>
             )}
 
-            {/* Product Grid */}
-            <div className={`dm-grid ${perPage === 4 ? "dm-grid-4" : "dm-grid-8"}`}>
+            {/* 2-Column Sharp Rectangular Grid */}
+            <div className={`dm-grid dm-grid-${perPage}`}>
               {pageItems.map((item) => {
-                const discountPct = calcDiscountPct(
-                  item.origin_price,
-                  item.group_buy_price
-                );
+                const { brand, title } = splitBrandAndTitle(item.name);
+                const orig = Number(item.origin_price ?? 0);
+                const price = Number(item.group_buy_price ?? 0);
+                const saved = orig > price ? Math.round(orig - price) : 0;
                 const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
                   item.share_url
                 )}`;
-                const hasOrig =
-                  item.origin_price !== null &&
-                  Number(item.origin_price) > Number(item.group_buy_price);
 
                 return (
                   <article key={item.omo_id} className="dm-card">
-                    {discountPct > 0 && (
-                      <div className="dm-badge">省 {discountPct}%</div>
-                    )}
-
-                    <div className="dm-card-img-wrap">
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        className="dm-card-img"
-                      />
+                    {/* Top Left-Aligned Typographic Block */}
+                    <div className="dm-card-top">
+                      <div className="dm-card-brand">{brand}</div>
+                      <h2 className="dm-card-title">{title}</h2>
+                      {item.multi_spec && (
+                        <p className="dm-card-spec">規格：{item.multi_spec}</p>
+                      )}
                     </div>
 
-                    <div className="dm-card-content">
-                      <h2 className="dm-card-name">{item.name}</h2>
-                      {item.multi_spec && (
-                        <p className="dm-card-spec">口味/規格：{item.multi_spec}</p>
-                      )}
+                    {/* Bottom Split: Left Image + Stamp | Right Price Math + QR */}
+                    <div className="dm-card-bottom">
+                      <div className="dm-card-left">
+                        <div className="dm-card-img-wrap">
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            className="dm-card-img"
+                          />
+                        </div>
+                        <div className="dm-stamp-box">
+                          <div>活動至 {formatShortDate(item.campaign_end)} 止</div>
+                          <div>
+                            — {item.min_qty || 1}
+                            {item.unit || "件"}成團 —
+                          </div>
+                        </div>
+                      </div>
 
-                      <div className="dm-card-bottom">
-                        <div className="dm-card-price-block">
-                          <div className="dm-card-prices">
-                            <span className="dm-card-price">
-                              <span className="dm-dollar">$</span>
-                              {formatPrice(item.group_buy_price)}
+                      <div className="dm-card-right">
+                        <div className="dm-price-math">
+                          {saved > 0 ? (
+                            <>
+                              <div className="dm-price-orig">
+                                {formatCommaPrice(orig)}
+                              </div>
+                              <div className="dm-price-minus">
+                                -{formatCommaPrice(saved)}
+                              </div>
+                              <div className="dm-price-rule" />
+                            </>
+                          ) : null}
+                          <div className="dm-price-final">
+                            <span className="dm-dollar">$</span>
+                            <span className="dm-price-num">
+                              {formatCommaPrice(price)}
                             </span>
                             {item.unit && (
-                              <span className="dm-card-unit">/{item.unit}</span>
+                              <span className="dm-price-unit">/{item.unit}</span>
                             )}
-                            {hasOrig && (
-                              <span className="dm-card-orig">
-                                原價 ${formatPrice(item.origin_price)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="dm-card-meta">
-                            <span>活動至 {formatShortDate(item.campaign_end)} 止</span>
-                            {item.min_qty ? (
-                              <span>
-                                · {item.min_qty}
-                                {item.unit || "件"}成團
-                              </span>
-                            ) : null}
                           </div>
                         </div>
 
-                        <div className="dm-card-qr-box">
+                        <div className="dm-qr-wrap">
                           <img
                             src={qrUrl}
                             alt={`${item.name} 下單 QR Code`}
-                            className="dm-card-qr"
+                            className="dm-qr-img"
                           />
-                          <span className="dm-card-qr-label">掃碼下單</span>
+                          <span className="dm-qr-label">掃碼下單</span>
                         </div>
                       </div>
                     </div>
@@ -340,7 +356,7 @@ export default function DMPage() {
     <Suspense
       fallback={
         <div className="dm-state">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-2" />
+          <Loader2 className="w-8 h-8 animate-spin text-[#005eb8] mb-2" />
           <p>正在準備列印頁面...</p>
         </div>
       }

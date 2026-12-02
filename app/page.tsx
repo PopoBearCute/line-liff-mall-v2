@@ -1,14 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, FileText, Search, Share2, X, Copy, Loader2 } from "lucide-react";
+import { FileText, Search, Share2, X, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  DmItem,
-  calcDiscountPct,
-  formatPrice,
-  formatShortDate,
-} from "@/lib/dm-types";
+import { DmItem, formatPrice, formatShortDate } from "@/lib/dm-types";
 import {
   LIFF_ID,
   PENDING_SHARE_KEY,
@@ -16,10 +11,12 @@ import {
   openExternalIfInLine,
   shareProductToLine,
 } from "@/lib/liff-share";
+import { HomeItemCard } from "./_components/HomeItemCard";
 
 interface CampaignGroup {
   key: string;
   label: string;
+  campaignStart: string;
   campaignEnd: string;
   items: DmItem[];
 }
@@ -72,22 +69,13 @@ export default function MinimalDmHomePage() {
     };
   }, []);
 
-  // Non-blocking background LIFF init when inside LINE or returning from LINE login redirect
+  // Non-blocking background LIFF init so shareTargetPicker runs synchronously on user tap
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const ua = navigator.userAgent || "";
-    const qs = window.location.search;
-    const shouldInit =
-      ua.includes("Line") ||
-      qs.includes("code=") ||
-      qs.includes("liff.state=") ||
-      Boolean(sessionStorage.getItem(PENDING_SHARE_KEY));
-    if (shouldInit) {
-      void ensureLiffInit();
-    }
+    void ensureLiffInit();
   }, []);
 
-  // Resume share flow automatically if returning from LINE login redirect
+  // After LINE login redirect, scroll to & highlight target card (user taps again to avoid popup/about:blank)
   useEffect(() => {
     if (isLoading || items.length === 0) return;
     const pendingId = sessionStorage.getItem(PENDING_SHARE_KEY);
@@ -97,7 +85,13 @@ export default function MinimalDmHomePage() {
     if (target) {
       void (async () => {
         await ensureLiffInit();
-        await handleShareItem(target);
+        const el = document.getElementById(`dm-item-${target.omo_id}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.classList.add("ring-4", "ring-[#06C755]/60");
+          setTimeout(() => el.classList.remove("ring-4", "ring-[#06C755]/60"), 2500);
+        }
+        toast.info("LINE 登入完成！請再點一次【分享至 LINE】");
       })();
     }
   }, [isLoading, items]);
@@ -122,6 +116,7 @@ export default function MinimalDmHomePage() {
         grp = {
           key,
           label: `${formatShortDate(item.campaign_start)} ～ ${formatShortDate(item.campaign_end)}`,
+          campaignStart: item.campaign_start,
           campaignEnd: item.campaign_end,
           items: [],
         };
@@ -129,9 +124,13 @@ export default function MinimalDmHomePage() {
       }
       grp.items.push(item);
     }
-    return Array.from(map.values()).sort((a, b) =>
-      a.campaignEnd.localeCompare(b.campaignEnd)
-    );
+    return Array.from(map.values()).sort((a, b) => {
+      const startDiff = b.campaignStart.localeCompare(a.campaignStart);
+      if (startDiff !== 0) return startDiff;
+      const countDiff = b.items.length - a.items.length;
+      if (countDiff !== 0) return countDiff;
+      return b.campaignEnd.localeCompare(a.campaignEnd);
+    });
   }, [filteredItems]);
 
   const allFilteredSelected =
@@ -216,22 +215,22 @@ export default function MinimalDmHomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-28">
+    <div className="min-h-screen pb-28 bg-[#f2f2f3] text-[#111]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs">
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 border-t-4 border-t-[#b81d33] shadow-xs">
         <div className="max-w-5xl mx-auto px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src="/mall-icon.png"
                 alt="中油行動商城"
-                className="w-8 h-8 rounded-lg object-cover border border-slate-200"
+                className="w-8 h-8 shrink-0 rounded-none object-cover border border-slate-200"
               />
-              <div>
-                <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+              <div className="min-w-0">
+                <h1 className="truncate text-[15px] sm:text-lg font-bold text-slate-900 leading-tight">
                   中油行動商城｜當期團購 DM
                 </h1>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 truncate">
                   當期活動中 {items.length} 件
                   {lastSyncedAt ? ` · 更新於 ${formatSyncTime(lastSyncedAt)}` : ""}
                 </p>
@@ -242,9 +241,15 @@ export default function MinimalDmHomePage() {
               <button
                 type="button"
                 onClick={toggleAllFiltered}
-                className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="shrink-0 whitespace-nowrap text-xs font-semibold px-3 py-1.5 rounded-none border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
-                {allFilteredSelected ? "取消全選" : "全選目前顯示"}
+                {allFilteredSelected ? (
+                  "取消全選"
+                ) : (
+                  <>
+                    全選<span className="hidden sm:inline">目前顯示</span>
+                  </>
+                )}
               </button>
             )}
           </div>
@@ -257,7 +262,7 @@ export default function MinimalDmHomePage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜尋商品名稱、口味或貨號..."
-              className="w-full pl-9 pr-9 py-2 text-sm bg-slate-100 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-500"
+              className="w-full pl-9 pr-9 py-2 text-sm bg-slate-100 border border-slate-200 rounded-none focus:outline-none focus:bg-white focus:border-[#005eb8]"
             />
             {searchQuery && (
               <button
@@ -277,16 +282,16 @@ export default function MinimalDmHomePage() {
       <main className="max-w-5xl mx-auto px-4 py-4">
         {isLoading ? (
           <div className="flex flex-col items-center justify-center py-20 text-slate-500">
-            <Loader2 className="w-7 h-7 animate-spin text-blue-600 mb-2" />
+            <Loader2 className="w-7 h-7 animate-spin text-[#005eb8] mb-2" />
             <p className="text-sm">正在載入當期團購商品...</p>
           </div>
         ) : error ? (
-          <div className="bg-white border border-red-200 rounded-xl p-6 text-center text-red-600">
+          <div className="bg-white border border-red-200 rounded-none p-6 text-center text-red-600">
             <p className="font-semibold">資料載入失敗</p>
             <p className="text-sm mt-1 text-slate-500">{error}</p>
           </div>
         ) : groups.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
+          <div className="bg-white border border-slate-200 rounded-none p-10 text-center text-slate-500">
             <p className="font-semibold text-slate-700">
               {searchQuery ? "找不到符合條件的商品" : "目前沒有進行中的團購活動"}
             </p>
@@ -294,7 +299,7 @@ export default function MinimalDmHomePage() {
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="mt-3 text-sm text-blue-600 font-medium underline cursor-pointer"
+                className="mt-3 text-sm text-[#005eb8] font-medium underline cursor-pointer"
               >
                 清除搜尋條件
               </button>
@@ -308,139 +313,30 @@ export default function MinimalDmHomePage() {
               );
               return (
                 <section key={group.key}>
-                  <div className="flex items-center justify-between mb-2.5 px-1">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-block w-1.5 h-4 rounded-full bg-blue-600" />
-                      <h2 className="text-sm font-bold text-slate-800">
-                        活動期間 {group.label}（{group.items.length} 件）
-                      </h2>
-                    </div>
+                  <div className="bg-[#b81d33] text-white px-3 py-1.5 mb-2.5 flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-black tracking-wide">
+                      活動期間 {group.label}（{group.items.length} 件）
+                    </h2>
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.items)}
-                      className="text-xs font-medium text-blue-600 hover:text-blue-700 px-2 py-1 rounded hover:bg-blue-50 cursor-pointer"
+                      className="border border-white/70 bg-white/10 hover:bg-white hover:text-[#b81d33] text-white text-xs font-bold px-2.5 py-0.5 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {groupAllSelected ? "取消本檔" : "全選本檔"}
                     </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {group.items.map((item) => {
-                      const isSelected = selectedIds.has(item.omo_id);
-                      const discountPct = calcDiscountPct(
-                        item.origin_price,
-                        item.group_buy_price
-                      );
-                      const isSharing = sharingId === item.omo_id;
-
-                      return (
-                        <div
-                          key={item.omo_id}
-                          onClick={() => toggleItem(item.omo_id)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === " " || e.key === "Enter") {
-                              e.preventDefault();
-                              toggleItem(item.omo_id);
-                            }
-                          }}
-                          className={`group flex flex-col bg-white rounded-xl border transition-all cursor-pointer select-none overflow-hidden ${
-                            isSelected
-                              ? "border-blue-600 ring-2 ring-blue-600/20 shadow-sm"
-                              : "border-slate-200 hover:border-slate-300 shadow-2xs"
-                          }`}
-                        >
-                          <div className="flex gap-3 p-3">
-                            {/* Thumbnail */}
-                            <div className="relative w-24 h-24 shrink-0 rounded-lg bg-slate-100 border border-slate-100 overflow-hidden">
-                              <img
-                                src={item.image_url}
-                                alt={item.name}
-                                loading="lazy"
-                                className="w-full h-full object-contain bg-white"
-                              />
-                              {discountPct > 0 && (
-                                <span className="absolute top-1 left-1 bg-red-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                                  省 {discountPct}%
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Info */}
-                            <div className="flex-1 min-w-0 flex flex-col justify-between">
-                              <div>
-                                <div className="flex items-start justify-between gap-2">
-                                  <h3 className="text-sm font-bold text-slate-900 line-clamp-2 leading-snug">
-                                    {item.name}
-                                  </h3>
-                                  <span
-                                    className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center mt-0.5 ${
-                                      isSelected
-                                        ? "bg-blue-600 border-blue-600 text-white"
-                                        : "border-slate-300 bg-white text-transparent"
-                                    }`}
-                                  >
-                                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                  </span>
-                                </div>
-
-                                {item.multi_spec && (
-                                  <p className="text-[11px] text-slate-500 truncate mt-1">
-                                    規格：{item.multi_spec}
-                                  </p>
-                                )}
-                              </div>
-
-                              <div className="mt-2">
-                                <div className="flex items-baseline gap-1.5 flex-wrap">
-                                  <span className="text-lg font-extrabold text-red-600 leading-none">
-                                    ${formatPrice(item.group_buy_price)}
-                                  </span>
-                                  {item.unit && (
-                                    <span className="text-xs font-medium text-slate-600">
-                                      /{item.unit}
-                                    </span>
-                                  )}
-                                  {item.origin_price !== null &&
-                                    Number(item.origin_price) >
-                                      Number(item.group_buy_price) && (
-                                      <span className="text-xs text-slate-400 line-through">
-                                        ${formatPrice(item.origin_price)}
-                                      </span>
-                                    )}
-                                </div>
-
-                                <p className="text-[11px] text-slate-500 mt-1">
-                                  活動至 {formatShortDate(item.campaign_end)} 止
-                                  {item.min_qty ? ` · ${item.min_qty}${item.unit || "件"}成團` : ""}
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Share Button Footer */}
-                          <div className="px-3 pb-3 pt-0 mt-auto">
-                            <button
-                              type="button"
-                              disabled={isSharing}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleShareItem(item);
-                              }}
-                              className="w-full py-2 px-3 rounded-lg bg-[#06C755] hover:bg-[#05b34c] active:scale-[0.99] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
-                            >
-                              {isSharing ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Share2 className="w-3.5 h-3.5" />
-                              )}
-                              分享至 LINE
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                    {group.items.map((item) => (
+                      <HomeItemCard
+                        key={item.omo_id}
+                        item={item}
+                        isSelected={selectedIds.has(item.omo_id)}
+                        isSharing={sharingId === item.omo_id}
+                        onToggle={toggleItem}
+                        onShare={handleShareItem}
+                      />
+                    ))}
                   </div>
                 </section>
               );
@@ -455,7 +351,9 @@ export default function MinimalDmHomePage() {
           <div className="flex items-center gap-3">
             <span className="text-sm font-bold text-slate-800">
               已勾選{" "}
-              <span className="text-blue-600 text-base">{selectedIds.size}</span>{" "}
+              <span className="text-base text-[#005eb8]">
+                {selectedIds.size}
+              </span>{" "}
               件
             </span>
             {selectedIds.size > 0 && (
@@ -473,7 +371,7 @@ export default function MinimalDmHomePage() {
             type="button"
             onClick={handleExportPdf}
             disabled={selectedIds.size === 0}
-            className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="px-5 py-2.5 rounded-none bg-[#005eb8] hover:bg-[#004c96] disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <FileText className="w-4 h-4" />
             輸出紙本 PDF
