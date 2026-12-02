@@ -12,6 +12,7 @@ import {
 import {
   LIFF_ID,
   PENDING_SHARE_KEY,
+  ensureLiffInit,
   openExternalIfInLine,
   shareProductToLine,
 } from "@/lib/liff-share";
@@ -71,6 +72,21 @@ export default function MinimalDmHomePage() {
     };
   }, []);
 
+  // Non-blocking background LIFF init when inside LINE or returning from LINE login redirect
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const ua = navigator.userAgent || "";
+    const qs = window.location.search;
+    const shouldInit =
+      ua.includes("Line") ||
+      qs.includes("code=") ||
+      qs.includes("liff.state=") ||
+      Boolean(sessionStorage.getItem(PENDING_SHARE_KEY));
+    if (shouldInit) {
+      void ensureLiffInit();
+    }
+  }, []);
+
   // Resume share flow automatically if returning from LINE login redirect
   useEffect(() => {
     if (isLoading || items.length === 0) return;
@@ -79,7 +95,10 @@ export default function MinimalDmHomePage() {
     sessionStorage.removeItem(PENDING_SHARE_KEY);
     const target = items.find((i) => String(i.omo_id) === pendingId);
     if (target) {
-      handleShareItem(target);
+      void (async () => {
+        await ensureLiffInit();
+        await handleShareItem(target);
+      })();
     }
   }, [isLoading, items]);
 
@@ -503,13 +522,20 @@ export default function MinimalDmHomePage() {
             </div>
 
             <div className="flex flex-col items-center">
+              <a
+                href={liffEntryUrl}
+                className="mb-3 w-full py-2.5 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+                在 LINE App 中開啟
+              </a>
               <img
                 src={liffQrUrl}
                 alt="LIFF 分享入口 QR Code"
                 className="w-44 h-44 border border-slate-200 rounded-xl p-1 bg-white"
               />
               <p className="text-xs text-slate-500 text-center mt-2">
-                目前為電腦或外部瀏覽器環境，用手機 LINE 掃描即可在 LINE 內一鍵轉傳帶按鈕圖卡。
+                若目前環境無法直接喚起分享，請點擊上方綠色按鈕或用手機 LINE 掃描此 QR Code。
               </p>
             </div>
 

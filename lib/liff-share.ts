@@ -52,13 +52,17 @@ export async function ensureLiffInit(): Promise<boolean> {
   if (liffInitPromise) return liffInitPromise;
 
   liffInitPromise = (async () => {
-    const ready = await waitForLiffGlobal(1500);
-    if (!ready || !window.liff) return false;
+    const ready = await waitForLiffGlobal(6000);
+    if (!ready || !window.liff) {
+      liffInitPromise = null;
+      return false;
+    }
     try {
       await window.liff.init({ liffId: LIFF_ID });
       return true;
     } catch (err) {
       console.warn("[LIFF] Lazy init failed:", err);
+      liffInitPromise = null;
       return false;
     }
   })();
@@ -178,15 +182,11 @@ export async function shareProductToLine(item: DmItem): Promise<ShareResult> {
   }
 
   const liff = window.liff;
-  const inClient = liff.isInClient();
 
   if (!liff.isLoggedIn()) {
-    if (inClient) {
-      sessionStorage.setItem(PENDING_SHARE_KEY, String(item.omo_id));
-      liff.login({ redirectUri: window.location.href });
-      return { status: "redirecting" };
-    }
-    return { status: "need_mobile_qr" };
+    sessionStorage.setItem(PENDING_SHARE_KEY, String(item.omo_id));
+    liff.login({ redirectUri: window.location.href });
+    return { status: "redirecting" };
   }
 
   if (!liff.isApiAvailable("shareTargetPicker")) {
