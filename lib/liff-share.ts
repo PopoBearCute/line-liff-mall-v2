@@ -40,6 +40,54 @@ export function isLiffReady(): boolean {
   return liffReady;
 }
 
+export function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  if (/Android|iPhone|iPad|iPod|Line\//i.test(navigator.userAgent)) return true;
+  return navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent);
+}
+
+export function buildLiffShareUrl(omoId?: number): string {
+  return omoId
+    ? `https://liff.line.me/${LIFF_ID}?share=${omoId}`
+    : `https://liff.line.me/${LIFF_ID}`;
+}
+
+export function extractShareItemId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const direct = params.get("share");
+    if (direct) return direct;
+    const liffState = params.get("liff.state");
+    if (liffState) {
+      const queryPart = liffState.includes("?")
+        ? liffState.slice(liffState.indexOf("?"))
+        : liffState.startsWith("share=")
+          ? `?${liffState}`
+          : "";
+      if (queryPart) {
+        return new URLSearchParams(queryPart).get("share");
+      }
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return null;
+}
+
+export function cleanShareQueryParam(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("share")) {
+      url.searchParams.delete("share");
+      window.history.replaceState({}, "", url.toString());
+    }
+  } catch {
+    // ignore invalid URL
+  }
+}
+
 function cleanOAuthQueryParams(): void {
   try {
     const url = new URL(window.location.href);
@@ -204,17 +252,50 @@ export type ShareResult =
 /** Share a single item to LINE using shareTargetPicker when available, or signal QR fallback. */
 export async function shareProductToLine(item: DmItem): Promise<ShareResult> {
   if (!liffReady) {
-    const initialized = await ensureLiffInit();
-    if (!initialized || !window.liff) {
-      return { status: "need_mobile_qr" };
-    }
+    await ensureLiffInit();
   }
 
   const liff = window.liff;
-  if (!liff) {
+  const inClient = Boolean(liffReady && liff?.isInClient?.());
+
+  // Mobile external/in-app browsers (Safari, Chrome, LINE standard WebView):
+  // Hand off directly to liff.line.me so LINE opens the native LIFF container,
+  // avoiding iOS blank popups and Android shareTargetPicker Promise hangs.
+  if (isMobileDevice() && !inClient) {
+    window.location.href = buildLiffShareUrl(item.omo_id);
+    return { status: "redirecting" };
+  }
+
+  if (!liffReady || !liff) {
     return { status: "need_mobile_qr" };
   }
 
+  if (inClient) {
+    if (!liff.isLoggedIn()) {
+      sessionStorage.setItem(PENDING_SHARE_KEY, String(item.omo_id));
+      const cleanRedirectUri = `${window.location.origin}${window.location.pathname}`;
+      liff.login({ redirectUri: cleanRedirectUri });
+      return { status: "redirecting" };
+    }
+
+    if (!liff.isApiAvailable("shareTargetPicker")) {
+      return { status: "error", message: "請將 LINE 更新至最新版本後再試" };
+    }
+
+    try {
+      const flexMsg = buildMinimalProductFlex(item);
+      const res = await liff.shareTargetPicker([flexMsg]);
+      return res ? { status: "shared" } : { status: "cancelled" };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes("cancel")) {
+        return { status: "cancelled" };
+      }
+      return { status: "error", message: msg || "分享失敗" };
+    }
+  }
+
+  // Desktop external browser
   if (!liff.isLoggedIn()) {
     sessionStorage.setItem(PENDING_SHARE_KEY, String(item.omo_id));
     const cleanRedirectUri = `${window.location.origin}${window.location.pathname}`;
@@ -226,19 +307,26 @@ export async function shareProductToLine(item: DmItem): Promise<ShareResult> {
     return { status: "need_mobile_qr" };
   }
 
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   try {
     const flexMsg = buildMinimalProductFlex(item);
-    const res = await liff.shareTargetPicker([flexMsg]);
-    if (res) {
-      return { status: "shared" };
-    }
-    return { status: "cancelled" };
+    const pickerOutcome = await Promise.race([
+      liff.shareTargetPicker([flexMsg]).then((res) =>
+        res ? ({ status: "shared" } as const) : ({ status: "cancelled" } as const)
+      ),
+      new Promise<ShareResult>((resolve) => {
+        timeoutId = setTimeout(() => resolve({ status: "need_mobile_qr" }), 25000);
+      }),
+    ]);
+    return pickerOutcome;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes("cancel")) {
       return { status: "cancelled" };
     }
     return { status: "error", message: msg || "分享失敗" };
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 }
 
