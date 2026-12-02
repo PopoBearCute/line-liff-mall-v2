@@ -38,7 +38,7 @@ export function buildProductSharePageUrl(omoId: number): string {
 export function buildProductCardImageUrl(
   item: Pick<DmItem, "omo_id" | "synced_at">
 ): string {
-  return `/api/card-image/${item.omo_id}?v=${encodeURIComponent(
+  return `/api/card-image/${item.omo_id}?v=2-${encodeURIComponent(
     item.synced_at || "1"
   )}`;
 }
@@ -48,25 +48,18 @@ export function buildLineShareText(
   options?: { includeUrl?: boolean }
 ): string {
   const price = Number(item.group_buy_price ?? 0);
-  const orig = Number(item.origin_price ?? 0);
-  const saved = orig > price ? Math.round(orig - price) : 0;
   const unit = item.unit ? `/${item.unit}` : "";
-  const { title } = splitBrandAndTitle(item.name);
+  const rawTitle = splitBrandAndTitle(item.name).title.trim();
+  const shortTitle =
+    rawTitle.length > 28 ? `${rawTitle.slice(0, 27)}…` : rawTitle;
 
-  const line1 =
-    saved > 0
-      ? `🔥 團購價 $${formatCommaPrice(price)}${unit}（原價 $${formatCommaPrice(orig)}，省 $${formatCommaPrice(saved)}）`
-      : `🔥 團購價 $${formatCommaPrice(price)}${unit}`;
-  const line2 = title;
-  const line3 = `活動至 ${formatShortDate(item.campaign_end)} 止，點連結直接下單👇`;
+  const line1 = `🔥 團購 $${formatCommaPrice(price)}${unit}｜${shortTitle}`;
 
   if (options?.includeUrl === false) {
-    return [line1, line2, line3].join("\n");
+    return line1;
   }
 
-  return [line1, line2, line3, buildProductSharePageUrl(item.omo_id)].join(
-    "\n"
-  );
+  return `${line1}\n${buildProductSharePageUrl(item.omo_id)}`;
 }
 
 export function buildLineNativeShareUrl(

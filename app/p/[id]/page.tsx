@@ -6,13 +6,11 @@ import {
   formatShortDate,
   splitBrandAndTitle,
 } from "@/lib/dm-types";
-import { RedirectClient } from "./redirect-client";
 
 export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ preview?: string }>;
 }
 
 export async function generateMetadata({
@@ -35,18 +33,19 @@ export async function generateMetadata({
   const price = Number(item.group_buy_price ?? 0);
   const orig = Number(item.origin_price ?? 0);
   const saved = orig > price ? Math.round(orig - price) : 0;
-  const unit = item.unit ? `/${item.unit}` : "";
-  const ogTitle = `團購價 $${formatCommaPrice(price)}${unit}｜${title}`;
+  const unitLabel = item.unit || "件";
+
+  const ogTitle = title;
   const ogDescription =
     saved > 0
-      ? `原價 $${formatCommaPrice(orig)}（現省 $${formatCommaPrice(
-          saved
-        )}）· 活動至 ${formatShortDate(item.campaign_end)} 止 · 點擊直接前往中油行動商城下單`
-      : `活動至 ${formatShortDate(
+      ? `原價 $${formatCommaPrice(orig)} 省 $${formatCommaPrice(saved)} · ${
+          item.min_qty || 1
+        }${unitLabel}成團 · 活動至 ${formatShortDate(item.campaign_end)} 止`
+      : `${item.min_qty || 1}${unitLabel}成團 · 活動至 ${formatShortDate(
           item.campaign_end
-        )} 止 · 點擊直接前往中油行動商城下單`;
+        )} 止`;
 
-  const version = encodeURIComponent(item.synced_at || "1");
+  const version = `2-${encodeURIComponent(item.synced_at || "1")}`;
   const cardImageUrl = `${origin}/api/card-image/${item.omo_id}?v=${version}`;
   const pageUrl = `${origin}/p/${item.omo_id}`;
 
@@ -77,21 +76,15 @@ export async function generateMetadata({
   };
 }
 
-export default async function ProductSharePage({
-  params,
-  searchParams,
-}: PageProps) {
-  const [{ id }, resolvedSearch] = await Promise.all([params, searchParams]);
+export default async function ProductSharePage({ params }: PageProps) {
+  const { id } = await params;
   const item = await getDmItemById(Number(id));
-  const isPreview = resolvedSearch?.preview === "1";
 
   if (!item) {
     return (
       <main className="min-h-screen bg-[#f2f2f3] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white border-[1.5px] border-[#c7c7c7] border-t-4 border-t-[#b81d33] p-6 text-center shadow-sm">
-          <h1 className="text-lg font-black text-[#111]">
-            找不到此團購商品
-          </h1>
+          <h1 className="text-lg font-black text-[#111]">找不到此團購商品</h1>
           <p className="text-sm text-slate-600 mt-2">
             商品連結可能已失效或尚未上架，請返回團購首頁查看最新商品。
           </p>
@@ -106,48 +99,86 @@ export default async function ProductSharePage({
     );
   }
 
-  const cardImagePath = `/api/card-image/${item.omo_id}?v=${encodeURIComponent(
-    item.synced_at || "1"
-  )}`;
+  const hasExplicitBrand = /^[^\w\u4e00-\u9fa5【\[]*【([^】]+)】\s*(.+)$/.test(
+    item.name.trim()
+  );
+  const { brand, title } = splitBrandAndTitle(item.name);
+  const orig = Number(item.origin_price ?? 0);
+  const price = Number(item.group_buy_price ?? 0);
+  const saved = orig > price ? Math.round(orig - price) : 0;
+  const unitLabel = item.unit || "件";
 
   return (
     <main className="min-h-screen bg-[#f2f2f3] flex items-center justify-center p-4">
-      <RedirectClient targetUrl={item.share_url} disableRedirect={isPreview} />
+      <div className="w-full max-w-md bg-white border-[1.5px] border-[#c7c7c7] border-t-4 border-t-[#b81d33] p-5 shadow-sm">
+        {hasExplicitBrand && (
+          <div className="text-xs font-semibold text-[#555]">{brand}</div>
+        )}
+        <h1 className="text-lg font-black text-[#111] leading-snug mt-0.5">
+          {title}
+        </h1>
+        {item.multi_spec && (
+          <p className="text-xs text-[#555] mt-1">規格：{item.multi_spec}</p>
+        )}
 
-      <div className="w-full max-w-lg bg-white border-[1.5px] border-[#c7c7c7] border-t-4 border-t-[#b81d33] p-5 shadow-sm">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <span className="text-xs font-black text-[#b81d33]">
-            中油 PAY 行動商城團購導購
-          </span>
-          {isPreview && (
-            <span className="text-[11px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5">
-              預覽模式（已暫停自動跳轉）
-            </span>
-          )}
+        <div className="mt-4 flex items-end justify-between gap-4 border-y border-slate-200 py-4">
+          <div className="flex-1 flex flex-col items-start gap-2.5">
+            <img
+              src={item.image_url}
+              alt={item.name}
+              className="w-36 h-36 object-contain bg-white self-center"
+            />
+            <div className="border border-[#5b84b1] bg-white text-[#3a6491] px-2.5 py-1 text-[11px] font-bold leading-tight text-center">
+              <div>活動至 {formatShortDate(item.campaign_end)} 止</div>
+              <div>
+                — {item.min_qty || 1}
+                {unitLabel}成團 —
+              </div>
+            </div>
+          </div>
+
+          <div className="shrink-0 text-right tabular-nums leading-none">
+            {saved > 0 && (
+              <>
+                <div className="text-xl font-bold text-[#111]">
+                  {formatCommaPrice(orig)}
+                </div>
+                <div className="text-xl font-extrabold text-[#d61f2c] mt-0.5">
+                  -{formatCommaPrice(saved)}
+                </div>
+                <div className="border-t-2 border-[#222] my-1.5" />
+              </>
+            )}
+            <div className="flex items-baseline justify-end text-[#111] font-black">
+              <span className="text-lg font-extrabold mr-0.5 self-start mt-0.5">
+                $
+              </span>
+              <span className="text-4xl leading-none">
+                {formatCommaPrice(price)}
+              </span>
+              {item.unit && (
+                <span className="text-xs font-bold text-[#333] ml-0.5">
+                  /{item.unit}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
-
-        <img
-          src={cardImagePath}
-          alt={item.name}
-          className="w-full border border-slate-200 bg-white mb-4"
-        />
-
-        <p className="text-sm font-bold text-slate-700 text-center mb-3">
-          {isPreview
-            ? "客人點開商品卡後，系統會自動跳轉至下方按鈕的中油下單頁。"
-            : "正在前往中油行動商城下單頁..."}
-        </p>
 
         <a
           href={item.share_url}
-          className="block w-full py-3 bg-[#d61f2c] hover:bg-[#b81d33] text-white text-center text-sm font-black transition-colors"
+          className="mt-4 block w-full py-3.5 bg-[#d61f2c] hover:bg-[#b81d33] text-white text-center text-base font-black transition-colors"
         >
-          立即前往中油商城下單
+          立即開啟中油 Pay 下單
         </a>
+
+        <p className="mt-2.5 text-[11px] text-slate-500 text-center leading-relaxed">
+          若點擊後未自動開啟中油 Pay，請點右上角「…」改用手機預設瀏覽器開啟
+        </p>
 
         <Link
           href="/"
-          className="mt-2.5 block w-full py-2 border border-[#c7c7c7] bg-white hover:bg-slate-100 text-slate-600 text-center text-xs font-bold"
+          className="mt-3 block w-full py-2 border border-[#c7c7c7] bg-white hover:bg-slate-100 text-slate-600 text-center text-xs font-bold"
         >
           瀏覽全部當期團購商品
         </Link>
