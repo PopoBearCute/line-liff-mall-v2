@@ -1,20 +1,16 @@
 import React from "react"
 import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
 import Script from 'next/script'
 import { Toaster } from "@/components/ui/sonner"
 import './globals.css'
 
-const _geist = Geist({ subsets: ["latin"] });
-const _geistMono = Geist_Mono({ subsets: ["latin"] });
-
 export const metadata: Metadata = {
   metadataBase: new URL('https://cpcmall.shop'),
-  title: '行動商城團購',
-  description: '輕鬆揪團、一鍵下單，加油站取貨！',
+  title: '行動商城團購 DM 產生器',
+  description: '當期團購品項一鍵勾選產出紙本 PDF、分享 LINE 下單圖卡',
   openGraph: {
-    title: '行動商城團購',
-    description: '輕鬆揪團、一鍵下單，加油站取貨！',
+    title: '行動商城團購 DM 產生器',
+    description: '當期團購品項一鍵勾選產出紙本 PDF、分享 LINE 下單圖卡',
     images: [
       {
         url: '/mall-icon.png',
@@ -53,7 +49,7 @@ export default function RootLayout({
       <head>
         <Script
           src="https://static.line-scdn.net/liff/edge/2/sdk.js"
-          strategy="beforeInteractive"
+          strategy="afterInteractive"
         />
       </head>
       <body className={`font-sans antialiased`}>

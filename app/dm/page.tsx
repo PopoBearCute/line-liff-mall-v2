@@ -2,254 +2,350 @@
 
 import "./dm-print.css";
 
-import { useState, useEffect, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Copy, Printer, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  DmItem,
+  calcDiscountPct,
+  formatPrice,
+  formatShortDate,
+} from "@/lib/dm-types";
 
-const API_URL = "/api/products";
-const LIFF_ID = process.env.NEXT_PUBLIC_LIFF_ID || "2008798234-72bJqeYx";
+const STATION_STORAGE_KEY = "dm_station_name";
 
-interface Product {
-    name: string;
-    price: number | string;
-    origPrice?: number;
-    moq: number;
-    img: string;
-    description: string;
-    endDate?: string;
-    wishStartDate?: string | null;
-    wishEndDate?: string | null;
-    saleStartDate?: string | null;
-    saleEndDate?: string | null;
-    waveId?: string;
+function chunkItems<T>(arr: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    chunks.push(arr.slice(i, i + size));
+  }
+  return chunks;
 }
 
-interface ActiveWave {
-    wave: string;
-    phase: string;
-    products: Product[];
-}
+function DmPrintContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const idsParam = searchParams.get("ids") || "";
 
-function DMContent() {
-    const searchParams = useSearchParams();
-    const leaderId = searchParams.get("leaderId") || "";
-    const [products, setProducts] = useState<Product[]>([]);
-    const [leaderName, setLeaderName] = useState("團購主");
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState("");
+  const [items, setItems] = useState<DmItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [perPage, setPerPage] = useState<4 | 8>(8);
+  const [densityInitialized, setDensityInitialized] = useState(false);
+  const [stationName, setStationName] = useState("");
 
-    useEffect(() => {
-        if (!leaderId) {
-            setError("缺少團購主 ID，請從管理面板進入");
-            setIsLoading(false);
-            return;
+  useEffect(() => {
+    const savedStation = localStorage.getItem(STATION_STORAGE_KEY);
+    if (savedStation) setStationName(savedStation);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      setIsLoading(true);
+      setError("");
+      try {
+        const qs = idsParam
+          ? `?ids=${encodeURIComponent(idsParam)}&t=${Date.now()}`
+          : `?t=${Date.now()}`;
+        const res = await fetch(`/api/dm-items${qs}`);
+        const data = await res.json();
+        if (!active) return;
+        if (!res.ok || !data.success) {
+          setError(data.error || "資料載入失敗");
+        } else {
+          const loaded: DmItem[] = data.items || [];
+          setItems(loaded);
+          if (!densityInitialized) {
+            setPerPage(loaded.length <= 4 ? 4 : 8);
+            setDensityInitialized(true);
+          }
         }
-        fetchProducts();
-    }, [leaderId]);
-
-    const fetchProducts = async () => {
-        try {
-            const res = await fetch(`${API_URL}?leaderId=${leaderId}&userId=DM_PRINT&t=${Date.now()}`);
-            const data = await res.json();
-
-            if (data.success) {
-                setLeaderName(data.leaderName || "團購主");
-                const collectingProducts = (data.activeWaves || [])
-                    .filter((w: ActiveWave) => w.phase === "collecting" || w.phase === "preparing")
-                    .flatMap((w: ActiveWave) => w.products);
-                setProducts(collectingProducts);
-            } else {
-                setError(data.error || "資料載入失敗");
-            }
-        } catch (err) {
-            setError("無法連線至伺服器");
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    // 從有日期的商品中，取 WaveID 最大者的日期作為 Banner 日期
-    const bannerDates = (() => {
-        const withDates = products.filter(p => p.wishStartDate || p.wishEndDate || p.saleStartDate || p.saleEndDate);
-        if (withDates.length === 0) return null;
-        const maxWaveProduct = withDates.reduce((a, b) =>
-            Number(b.waveId || 0) > Number(a.waveId || 0) ? b : a
-        );
-        const dateOnly = (s: string) => s.split(" ")[0];
-        const formatRange = (start?: string | null, end?: string | null) => {
-            if (start && end) return `${dateOnly(start)} ~ ${dateOnly(end)}`;
-            return start ? dateOnly(start) : end ? dateOnly(end) : "";
-        };
-        return {
-            wish: formatRange(maxWaveProduct.wishStartDate, maxWaveProduct.wishEndDate),
-            sale: formatRange(maxWaveProduct.saleStartDate, maxWaveProduct.saleEndDate),
-        };
+      } catch {
+        if (active) setError("無法連線至伺服器");
+      } finally {
+        if (active) setIsLoading(false);
+      }
     })();
-
-    const storeUrl = `https://liff.line.me/${LIFF_ID}?leaderId=${leaderId}`;
-    const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(storeUrl)}`;
-
-    const handleEmailLink = () => {
-        const subject = encodeURIComponent(`[列印清單] 商城團購 DM - ${leaderName}`);
-        const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-        const body = encodeURIComponent(`您好，\n\n請在電腦上開啟以下連結並執行列印，以製作紙本 DM：\n${currentUrl}\n\n(此連結由手機管理後台寄出)`);
-        window.location.href = `mailto:?subject=${subject}&body=${body}`;
+    return () => {
+      active = false;
     };
+  }, [idsParam, densityInitialized]);
 
-    const handleCopyLink = () => {
-        const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-        navigator.clipboard.writeText(currentUrl).then(() => {
-            toast.success("網址已複製！");
-        }).catch(() => {
-            toast.error("複製失敗，請手動複製網址");
-        });
-    };
+  const handleStationChange = (val: string) => {
+    setStationName(val);
+    localStorage.setItem(STATION_STORAGE_KEY, val);
+  };
 
-    // Google Drive image handler
-    const getDisplayImg = (src: string) => {
-        if (!src) return "";
-        if (src.includes("drive.google.com")) {
-            const fileId = src.match(/[-\w]{25,}/)?.[0];
-            if (fileId) return `https://lh3.googleusercontent.com/u/0/d/${fileId}=w400-h400-p-k-no-nu`;
-        }
-        return src;
-    };
-
-    if (isLoading) {
-        return (
-            <div className="dm-loading">
-                <div className="dm-spinner" />
-                <p>正在載入商品資料...</p>
-            </div>
-        );
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast.success("已複製列印網址！");
+    } catch {
+      toast.error("複製失敗，請手動複製瀏覽器網址");
     }
+  };
 
-    if (error) {
-        return (
-            <div className="dm-loading">
-                <p className="dm-error-title">⚠️ 錯誤</p>
-                <p>{error}</p>
-            </div>
-        );
-    }
+  const dateSummary = useMemo(() => {
+    if (items.length === 0) return "";
+    const starts = items.map((i) => i.campaign_start).sort();
+    const ends = items.map((i) => i.campaign_end).sort();
+    return `${formatShortDate(starts[0])} ～ ${formatShortDate(ends[ends.length - 1])}`;
+  }, [items]);
 
-    if (products.length === 0) {
-        return (
-            <div className="dm-loading">
-                <p className="dm-error-title">📭 目前沒有許願登記中的商品</p>
-                <p>請先在管理後台新增商品</p>
-            </div>
-        );
-    }
+  const pages = useMemo(() => chunkItems(items, perPage), [items, perPage]);
 
+  if (isLoading) {
     return (
-        <>
-            {/* Print Control Bar — hidden when printing */}
-            <div className="no-print dm-toolbar">
-                <div className="dm-toolbar-info">
-                    <h1 className="dm-toolbar-title">📄 紙本 DM 預覽</h1>
-                    <p className="dm-toolbar-sub">{leaderName} · {products.length} 件商品</p>
-                </div>
-                <div className="dm-toolbar-actions">
-                    <button onClick={handleEmailLink} className="dm-toolbar-btn dm-btn-primary">
-                        📧 寄送連結至信箱 (電腦列印)
-                    </button>
-                    <button onClick={handleCopyLink} className="dm-toolbar-btn dm-btn-secondary">
-                        🔗 複製網址
-                    </button>
-                </div>
-            </div>
-            <div className="no-print dm-toolbar-guide">
-                💡 手機無法直連印表機？請將網址寄到公務信箱，再從電腦開啟列印。
-            </div>
-
-            {/* === Printable DM Flyer === */}
-            <div className="dm-flyer">
-
-                {/* Banner Header with QR */}
-                <div className="dm-banner">
-                    <div className="dm-banner-left">
-                        <div className="dm-banner-title-row">
-                            <img src="/mall-icon.png" alt="Logo" className="dm-banner-logo" />
-                            <h1 className="dm-banner-title">行動商城團購優惠特報</h1>
-                        </div>
-                        <p className="dm-banner-leader">{leaderName} 為您嚴選</p>
-                        {bannerDates && (
-                            <div className="dm-banner-dates">
-                                {bannerDates.wish && <p className="dm-banner-date">登記期間：{bannerDates.wish}</p>}
-                                {bannerDates.sale && <p className="dm-banner-date">下單期間：{bannerDates.sale}</p>}
-                            </div>
-                        )}
-                    </div>
-                    <div className="dm-banner-right">
-                        <img src={qrCodeUrl} alt="QR Code" className="dm-banner-qr" />
-                        <p className="dm-banner-cta">掃描 QR Code 線上選購</p>
-                    </div>
-                </div>
-
-                {/* Product Grid */}
-                <div className="dm-grid">
-                    {products.map((p, i) => {
-                        const img = getDisplayImg(p.img);
-                        const hasDiscount = p.origPrice && Number(p.origPrice) > Number(p.price);
-                        const discountPct = hasDiscount
-                            ? Math.round((1 - Number(p.price) / Number(p.origPrice!)) * 100)
-                            : 0;
-
-                        return (
-                            <div key={i} className="dm-card">
-                                {/* Discount Badge */}
-                                {hasDiscount && discountPct > 0 && (
-                                    <div className="dm-badge">省 {discountPct}%</div>
-                                )}
-
-                                {/* Product Image */}
-                                <div className="dm-card-img-wrap">
-                                    {img ? (
-                                        <img src={img} alt={p.name} className="dm-card-img" />
-                                    ) : (
-                                        <div className="dm-card-img-placeholder">📦</div>
-                                    )}
-                                </div>
-
-                                {/* Product Info */}
-                                <div className="dm-card-body">
-                                    <h3 className="dm-card-name">{p.name}</h3>
-                                    {p.description && (
-                                        <p className="dm-card-desc">{p.description.slice(0, 30)}</p>
-                                    )}
-                                    <div className="dm-card-pricing">
-                                        {hasDiscount && (
-                                            <span className="dm-card-orig">原價 ${p.origPrice}</span>
-                                        )}
-                                        <span className="dm-card-price">
-                                            <span className="dm-card-price-dollar">$</span>
-                                            {p.price}
-                                        </span>
-                                    </div>
-                                    <div className="dm-card-moq">
-                                        {p.moq} 份成團
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-
-
-            </div>
-        </>
+      <div className="dm-state">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-2" />
+        <p>正在產生 A4 團購型錄...</p>
+      </div>
     );
+  }
+
+  if (error) {
+    return (
+      <div className="dm-state">
+        <p className="font-bold text-red-600 text-lg">⚠️ 載入失敗</p>
+        <p className="text-sm text-slate-500 mt-1">{error}</p>
+        <button
+          type="button"
+          onClick={() => router.push("/")}
+          className="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold cursor-pointer"
+        >
+          返回選品頁
+        </button>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="dm-state">
+        <p className="font-bold text-slate-700 text-lg">沒有可列印的團購商品</p>
+        <p className="text-sm text-slate-500 mt-1">
+          請先回首頁勾選要製作紙本 DM 的當期商品
+        </p>
+        <button
+          type="button"
+          onClick={() => router.push("/")}
+          className="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold cursor-pointer"
+        >
+          返回選品頁
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="dm-wrapper">
+      {/* Screen-only Control Bar */}
+      <div className="no-print dm-toolbar">
+        <div className="dm-toolbar-inner">
+          <div className="dm-toolbar-left">
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className="dm-btn dm-btn-ghost"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              返回選品
+            </button>
+            <span className="dm-toolbar-meta">
+              已選 {items.length} 件 · 共 {pages.length} 頁 A4
+            </span>
+          </div>
+
+          <div className="dm-toolbar-controls">
+            {/* Density Switch */}
+            <div className="dm-density-group" role="group" aria-label="每頁密度">
+              <button
+                type="button"
+                onClick={() => setPerPage(4)}
+                className={`dm-density-btn ${perPage === 4 ? "is-active" : ""}`}
+              >
+                每頁 4 品（大圖）
+              </button>
+              <button
+                type="button"
+                onClick={() => setPerPage(8)}
+                className={`dm-density-btn ${perPage === 8 ? "is-active" : ""}`}
+              >
+                每頁 8 品（精簡）
+              </button>
+            </div>
+
+            {/* Station Name */}
+            <input
+              type="text"
+              value={stationName}
+              onChange={(e) => handleStationChange(e.target.value)}
+              placeholder="選填站名（如：信義站）"
+              className="dm-station-input"
+            />
+
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              className="dm-btn dm-btn-secondary"
+            >
+              <Copy className="w-4 h-4" />
+              複製列印連結
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="dm-btn dm-btn-primary"
+            >
+              <Printer className="w-4 h-4" />
+              列印 / 另存 PDF
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* A4 Portrait Pages */}
+      <div className="dm-pages">
+        {pages.map((pageItems, pageIdx) => (
+          <section
+            key={pageIdx}
+            className={`dm-sheet ${perPage === 4 ? "dm-sheet-4" : "dm-sheet-8"}`}
+          >
+            {/* Header Banner */}
+            {pageIdx === 0 ? (
+              <header className="dm-banner">
+                <div className="dm-banner-brand">
+                  <img
+                    src="/mall-icon.png"
+                    alt="中油行動商城"
+                    className="dm-banner-logo"
+                  />
+                  <div>
+                    <h1 className="dm-banner-title">中油行動商城 團購優惠特報</h1>
+                    <p className="dm-banner-sub">
+                      {stationName.trim()
+                        ? `${stationName.trim()} 嚴選推薦 · `
+                        : ""}
+                      活動期間：{dateSummary}
+                    </p>
+                  </div>
+                </div>
+                <div className="dm-banner-tip">掃描各商品 QR Code 立即下單</div>
+              </header>
+            ) : (
+              <header className="dm-sub-banner">
+                <span>
+                  中油行動商城 團購優惠特報
+                  {stationName.trim() ? `｜${stationName.trim()}` : ""}
+                </span>
+                <span>活動期間：{dateSummary}</span>
+              </header>
+            )}
+
+            {/* Product Grid */}
+            <div className={`dm-grid ${perPage === 4 ? "dm-grid-4" : "dm-grid-8"}`}>
+              {pageItems.map((item) => {
+                const discountPct = calcDiscountPct(
+                  item.origin_price,
+                  item.group_buy_price
+                );
+                const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+                  item.share_url
+                )}`;
+                const hasOrig =
+                  item.origin_price !== null &&
+                  Number(item.origin_price) > Number(item.group_buy_price);
+
+                return (
+                  <article key={item.omo_id} className="dm-card">
+                    {discountPct > 0 && (
+                      <div className="dm-badge">省 {discountPct}%</div>
+                    )}
+
+                    <div className="dm-card-img-wrap">
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        className="dm-card-img"
+                      />
+                    </div>
+
+                    <div className="dm-card-content">
+                      <h2 className="dm-card-name">{item.name}</h2>
+                      {item.multi_spec && (
+                        <p className="dm-card-spec">口味/規格：{item.multi_spec}</p>
+                      )}
+
+                      <div className="dm-card-bottom">
+                        <div className="dm-card-price-block">
+                          <div className="dm-card-prices">
+                            <span className="dm-card-price">
+                              <span className="dm-dollar">$</span>
+                              {formatPrice(item.group_buy_price)}
+                            </span>
+                            {item.unit && (
+                              <span className="dm-card-unit">/{item.unit}</span>
+                            )}
+                            {hasOrig && (
+                              <span className="dm-card-orig">
+                                原價 ${formatPrice(item.origin_price)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="dm-card-meta">
+                            <span>活動至 {formatShortDate(item.campaign_end)} 止</span>
+                            {item.min_qty ? (
+                              <span>
+                                · {item.min_qty}
+                                {item.unit || "件"}成團
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="dm-card-qr-box">
+                          <img
+                            src={qrUrl}
+                            alt={`${item.name} 下單 QR Code`}
+                            className="dm-card-qr"
+                          />
+                          <span className="dm-card-qr-label">掃碼下單</span>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Footer */}
+            <footer className="dm-footer">
+              <span>*實際價格、庫存與取貨站點以中油 PAY 行動商城為準</span>
+              <span>
+                第 {pageIdx + 1} / {pages.length} 頁
+              </span>
+            </footer>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function DMPage() {
-    return (
-        <Suspense fallback={
-            <div className="dm-loading">
-                <div className="dm-spinner" />
-            </div>
-        }>
-            <DMContent />
-        </Suspense>
-    );
+  return (
+    <Suspense
+      fallback={
+        <div className="dm-state">
+          <Loader2 className="w-8 h-8 animate-spin text-blue-600 mb-2" />
+          <p>正在準備列印頁面...</p>
+        </div>
+      }
+    >
+      <DmPrintContent />
+    </Suspense>
+  );
 }
