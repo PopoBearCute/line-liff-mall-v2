@@ -1,18 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { FileText, Search, Share2, X, Copy, Loader2 } from "lucide-react";
+import { FileText, Search, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { DmItem, formatPrice, formatShortDate } from "@/lib/dm-types";
-import {
-  PENDING_SHARE_KEY,
-  buildLiffShareUrl,
-  cleanShareQueryParam,
-  ensureLiffInit,
-  extractShareItemId,
-  openExternalIfInLine,
-  shareProductToLine,
-} from "@/lib/liff-share";
+import { DmItem, formatShortDate } from "@/lib/dm-types";
+import { openExternalIfInLine, triggerLineShare } from "@/lib/line-share";
 import { HomeItemCard } from "./_components/HomeItemCard";
 
 interface CampaignGroup {
@@ -44,10 +36,6 @@ export default function MinimalDmHomePage() {
   const [error, setError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [sharingId, setSharingId] = useState<number | null>(null);
-  const [qrFallbackItem, setQrFallbackItem] = useState<DmItem | null>(null);
-  const [pendingShareParam, setPendingShareParam] = useState<string | null>(null);
-  const [quickShareItem, setQuickShareItem] = useState<DmItem | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -72,74 +60,6 @@ export default function MinimalDmHomePage() {
       active = false;
     };
   }, []);
-
-  // Capture ?share=<id> (or liff.state) once on mount before ensureLiffInit cleans query params,
-  // and clear any stuck share spinner when returning from redirect/background.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const initialShareId = extractShareItemId();
-    if (initialShareId) {
-      setPendingShareParam(initialShareId);
-    }
-    void ensureLiffInit();
-
-    const resetSharingOnReturn = () => {
-      if (document.visibilityState === "visible") {
-        setSharingId(null);
-      }
-    };
-    const resetSharingImmediate = () => setSharingId(null);
-
-    window.addEventListener("pageshow", resetSharingImmediate);
-    document.addEventListener("visibilitychange", resetSharingOnReturn);
-    return () => {
-      window.removeEventListener("pageshow", resetSharingImmediate);
-      document.removeEventListener("visibilitychange", resetSharingOnReturn);
-    };
-  }, []);
-
-  // When handed off via liff.line.me/{id}?share=<omo_id>, open a 1-tap Quick Share modal inside native LIFF
-  useEffect(() => {
-    if (isLoading || items.length === 0 || !pendingShareParam) return;
-    const targetId = pendingShareParam;
-    setPendingShareParam(null);
-    void (async () => {
-      await ensureLiffInit();
-      cleanShareQueryParam();
-      const target = items.find((i) => String(i.omo_id) === targetId);
-      if (!target) return;
-      const el = document.getElementById(`dm-item-${target.omo_id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-      if (window.liff?.isInClient?.()) {
-        setQuickShareItem(target);
-      } else {
-        toast.info("請使用手機 LINE App 開啟此連結以直接分享圖卡");
-      }
-    })();
-  }, [isLoading, items, pendingShareParam]);
-
-  // After LINE login redirect, scroll to & highlight target card (user taps again to avoid popup/about:blank)
-  useEffect(() => {
-    if (isLoading || items.length === 0) return;
-    const pendingId = sessionStorage.getItem(PENDING_SHARE_KEY);
-    if (!pendingId) return;
-    sessionStorage.removeItem(PENDING_SHARE_KEY);
-    const target = items.find((i) => String(i.omo_id) === pendingId);
-    if (target) {
-      void (async () => {
-        await ensureLiffInit();
-        const el = document.getElementById(`dm-item-${target.omo_id}`);
-        if (el) {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-          el.classList.add("ring-4", "ring-[#06C755]/60");
-          setTimeout(() => el.classList.remove("ring-4", "ring-[#06C755]/60"), 2500);
-        }
-        toast.info("LINE 登入完成！請再點一次【分享至 LINE】");
-      })();
-    }
-  }, [isLoading, items]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -229,42 +149,8 @@ export default function MinimalDmHomePage() {
     openExternalIfInLine(dmPath);
   };
 
-  const handleShareItem = async (item: DmItem) => {
-    setSharingId(item.omo_id);
-    let navigating = false;
-    try {
-      const res = await shareProductToLine(item);
-      if (res.status === "shared") {
-        setQuickShareItem(null);
-        toast.success("已送出 LINE 團購圖卡！");
-      } else if (res.status === "cancelled") {
-        toast.info("已取消分享");
-      } else if (res.status === "redirecting") {
-        navigating = true;
-        toast.info("正在切換至 LINE 分享視窗...");
-        setTimeout(() => setSharingId(null), 1500);
-      } else if (res.status === "need_mobile_qr") {
-        setQrFallbackItem(item);
-      } else if (res.status === "error") {
-        toast.error(res.message);
-      }
-    } finally {
-      if (!navigating) {
-        setSharingId(null);
-      }
-    }
-  };
-
-  const liffEntryUrl = buildLiffShareUrl(qrFallbackItem?.omo_id);
-  const liffQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(liffEntryUrl)}`;
-
-  const handleCopyLiffLink = async () => {
-    try {
-      await navigator.clipboard.writeText(liffEntryUrl);
-      toast.success("已複製手機分享入口網址");
-    } catch {
-      toast.error("複製失敗，請手動複製");
-    }
+  const handleShareItem = (item: DmItem) => {
+    triggerLineShare(item);
   };
 
   return (
@@ -385,7 +271,6 @@ export default function MinimalDmHomePage() {
                         key={item.omo_id}
                         item={item}
                         isSelected={selectedIds.has(item.omo_id)}
-                        isSharing={sharingId === item.omo_id}
                         onToggle={toggleItem}
                         onShare={handleShareItem}
                       />
@@ -431,142 +316,6 @@ export default function MinimalDmHomePage() {
           </button>
         </div>
       </div>
-
-      {/* Native LIFF 1-Tap Quick Share Modal (after mobile handoff) */}
-      {quickShareItem && (
-        <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
-          onClick={() => setQuickShareItem(null)}
-        >
-          <div
-            className="bg-white rounded-none border-[1.5px] border-[#c7c7c7] border-t-4 border-t-[#b81d33] max-w-sm w-full p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-black text-[#111]">
-                確認分享此團購商品
-              </h3>
-              <button
-                type="button"
-                onClick={() => setQuickShareItem(null)}
-                aria-label="關閉"
-                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="bg-[#f8f9fa] border border-[#d4d4d8] p-3 flex items-center gap-3 mb-4">
-              <img
-                src={quickShareItem.image_url}
-                alt={quickShareItem.name}
-                className="w-16 h-16 object-contain bg-white border border-slate-200 shrink-0"
-              />
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#111] line-clamp-2 leading-snug">
-                  {quickShareItem.name}
-                </p>
-                <p className="text-base font-black text-[#d61f2c] mt-1">
-                  ${formatPrice(quickShareItem.group_buy_price)}
-                  {quickShareItem.unit ? ` / ${quickShareItem.unit}` : ""}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={sharingId === quickShareItem.omo_id}
-              onClick={() => handleShareItem(quickShareItem)}
-              className="w-full py-3 rounded-none bg-[#06C755] hover:bg-[#05b34c] text-white text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {sharingId === quickShareItem.omo_id ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Share2 className="w-4 h-4" />
-              )}
-              選擇 LINE 群組／好友送出
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQuickShareItem(null)}
-              className="mt-2.5 w-full py-2 rounded-none border border-[#c7c7c7] bg-white hover:bg-slate-100 text-slate-600 text-xs font-bold cursor-pointer"
-            >
-              先瀏覽其他商品
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Desktop / Non-LINE QR Fallback Modal */}
-      {qrFallbackItem && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-          onClick={() => setQrFallbackItem(null)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-slate-900">
-                請用手機 LINE 掃碼分享圖卡
-              </h3>
-              <button
-                type="button"
-                onClick={() => setQrFallbackItem(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-3 mb-4">
-              <img
-                src={qrFallbackItem.image_url}
-                alt={qrFallbackItem.name}
-                className="w-14 h-14 rounded-lg object-contain bg-white border border-slate-100 shrink-0"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 line-clamp-2">
-                  {qrFallbackItem.name}
-                </p>
-                <p className="text-sm font-extrabold text-red-600 mt-0.5">
-                  ${formatPrice(qrFallbackItem.group_buy_price)}
-                  {qrFallbackItem.unit ? `/${qrFallbackItem.unit}` : ""}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center">
-              <a
-                href={liffEntryUrl}
-                className="mb-3 w-full py-2.5 rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Share2 className="w-4 h-4" />
-                在 LINE App 中開啟
-              </a>
-              <img
-                src={liffQrUrl}
-                alt="LIFF 分享入口 QR Code"
-                className="w-44 h-44 border border-slate-200 rounded-xl p-1 bg-white"
-              />
-              <p className="text-xs text-slate-500 text-center mt-2">
-                若目前環境無法直接喚起分享，請點擊上方綠色按鈕或用手機 LINE 掃描此 QR Code。
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCopyLiffLink}
-              className="mt-4 w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              複製分享入口網址
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

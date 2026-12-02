@@ -1,17 +1,17 @@
 "use client";
 
-import { Check, Loader2, Share2 } from "lucide-react";
+import { Check, ImageDown, Share2 } from "lucide-react";
 import {
   DmItem,
   formatCommaPrice,
   formatShortDate,
   splitBrandAndTitle,
 } from "@/lib/dm-types";
+import { buildProductCardImageUrl } from "@/lib/line-share";
 
 interface HomeItemCardProps {
   item: DmItem;
   isSelected: boolean;
-  isSharing: boolean;
   onToggle: (id: number) => void;
   onShare: (item: DmItem) => void;
 }
@@ -19,12 +19,11 @@ interface HomeItemCardProps {
 /**
  * Costco MVM-inspired homepage card: sharp rectangle, brand eyebrow + bold title,
  * clean product image, blue deadline stamp, vertical subtraction price math,
- * and a compact outline LINE share button.
+ * and compact zero-login LINE share / direct PNG download buttons.
  */
 export function HomeItemCard({
   item,
   isSelected,
-  isSharing,
   onToggle,
   onShare,
 }: HomeItemCardProps) {
@@ -123,22 +122,30 @@ export function HomeItemCard({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={isSharing}
-            onClick={(e) => {
-              e.stopPropagation();
-              onShare(item);
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none border border-[#06C755] bg-white hover:bg-[#06C755] text-[#059c42] hover:text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
-          >
-            {isSharing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
+          <div className="flex items-center gap-1.5">
+            <a
+              href={buildProductCardImageUrl(item)}
+              download={`cpcmall-${item.omo_id}.png`}
+              onClick={(e) => e.stopPropagation()}
+              aria-label="下載商品圖卡"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-none border border-[#c7c7c7] bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              <ImageDown className="w-3.5 h-3.5" />
+              存圖
+            </a>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onShare(item);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-none border border-[#06C755] bg-white hover:bg-[#06C755] text-[#059c42] hover:text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+            >
               <Share2 className="w-3.5 h-3.5" />
-            )}
-            分享至 LINE
-          </button>
+              分享至 LINE
+            </button>
+          </div>
         </div>
       </div>
     </div>

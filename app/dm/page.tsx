@@ -2,7 +2,7 @@
 
 import "./dm-print.css";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { CSSProperties, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Copy, Printer, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/dm-types";
 
 const STATION_STORAGE_KEY = "dm_station_name";
+const A4_WIDTH_PX = (210 * 96) / 25.4;
 
 type Density = 4 | 6 | 8;
 
@@ -36,11 +37,50 @@ function DmPrintContent() {
   const [perPage, setPerPage] = useState<Density>(6);
   const [densityInitialized, setDensityInitialized] = useState(false);
   const [stationName, setStationName] = useState("");
+  const [previewScale, setPreviewScale] = useState(1);
+  const pagesRef = useRef<HTMLDivElement | null>(null);
+  const firstSheetRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const savedStation = localStorage.getItem(STATION_STORAGE_KEY);
     if (savedStation) setStationName(savedStation);
   }, []);
+
+  useEffect(() => {
+    const updateScale = () => {
+      const pagesEl = pagesRef.current;
+      const sheetWidth = firstSheetRef.current?.offsetWidth || A4_WIDTH_PX;
+      let availableWidth: number;
+      if (pagesEl) {
+        const styles = window.getComputedStyle(pagesEl);
+        const padX =
+          parseFloat(styles.paddingLeft || "0") +
+          parseFloat(styles.paddingRight || "0");
+        availableWidth = pagesEl.clientWidth - padX;
+      } else {
+        availableWidth = window.innerWidth - 24;
+      }
+      if (availableWidth <= 0 || sheetWidth <= 0) return;
+      const nextScale = Math.min(1, Math.max(0.2, availableWidth / sheetWidth));
+      setPreviewScale(nextScale);
+    };
+
+    updateScale();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && pagesRef.current) {
+      observer = new ResizeObserver(updateScale);
+      observer.observe(pagesRef.current);
+    }
+
+    window.addEventListener("resize", updateScale);
+    window.addEventListener("orientationchange", updateScale);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateScale);
+      window.removeEventListener("orientationchange", updateScale);
+    };
+  }, [isLoading, items.length]);
 
   useEffect(() => {
     let active = true;
@@ -159,6 +199,7 @@ function DmPrintContent() {
             </button>
             <span className="dm-toolbar-meta">
               已選 {items.length} 件 · 共 {pages.length} 頁 A4
+              {previewScale < 0.99 ? ` · ${Math.round(previewScale * 100)}% 預覽` : ""}
             </span>
           </div>
 
@@ -217,12 +258,17 @@ function DmPrintContent() {
       </div>
 
       {/* A4 Portrait Pages (Costco MVM Style) */}
-      <div className="dm-pages">
+      <div
+        ref={pagesRef}
+        className="dm-pages"
+        style={{ "--dm-scale": String(previewScale) } as CSSProperties}
+      >
         {pages.map((pageItems, pageIdx) => (
-          <section
-            key={pageIdx}
-            className={`dm-sheet dm-sheet-${perPage}`}
-          >
+          <div key={pageIdx} className="dm-sheet-frame">
+            <section
+              ref={pageIdx === 0 ? firstSheetRef : undefined}
+              className={`dm-sheet dm-sheet-${perPage}`}
+            >
             {/* Header */}
             {pageIdx === 0 ? (
               <header className="dm-mvm-header">
@@ -243,9 +289,9 @@ function DmPrintContent() {
                     </span>
                   )}
                 </div>
-                <p className="dm-mvm-notice">
-                  {dateSummary}【中油行動商城團購限定】數量有限售完為止。各品項之實際庫存與售價，一律以中油 PAY 行動商城實際標示為準。
-                </p>
+                {dateSummary && (
+                  <p className="dm-mvm-notice">活動期間：{dateSummary}</p>
+                )}
               </header>
             ) : (
               <header className="dm-mvm-subheader">
@@ -344,7 +390,8 @@ function DmPrintContent() {
                 第 {pageIdx + 1} / {pages.length} 頁
               </span>
             </footer>
-          </section>
+            </section>
+          </div>
         ))}
       </div>
     </div>
