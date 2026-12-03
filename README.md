@@ -1,37 +1,22 @@
-# LINE LIFF Mall V2
+# 中油行動商城｜當期團購 DM 產生器（cpcmall.shop）
 
-中油行動商城團購系統，整合 LINE LIFF、Supabase、商品管理、團主操作、紙本
-DM 與操作導引，並透過 Google Cloud Run 部署。
+專供台灣中油加油站現場推廣與團購群組分享使用的極簡公開工具（無須登入），資料由公司內網排程定期自 OMO 後台同步至 Supabase `public.groupbuy_dm_items`。
 
-## 開始閱讀
+## 主要路由與功能
 
-- [完整系統架構](docs/ARCHITECTURE.md)
-- [AI／Coding Agent 接手規則](AGENTS.md)
+| 路由 | 說明 |
+|---|---|
+| `/` | 當期團購商品清單（依活動起日降冪排列、關鍵字搜尋、勾選品項與單品分享） |
+| `/dm` | Costco 會員皮夾（MVM）風格 A4 直式可列印／另存 PDF 傳單（4／6／8 品切換、站名抬頭、官方下單 QR Code） |
+| `/p/[id]` | 單品分享落地頁，提供動態 OG 預覽與「前往中油 PAY 行動商城下單」引導 |
+| `/api/dm-items` | 讀取 Supabase `groupbuy_dm_items` 當期有效商品 |
+| `/api/card-image/[id]` | 動態產生 1200×630 Costco 風格價格圖卡（供 LINE 連結預覽使用） |
+| `/intro`（含 `/intro/station`、`/intro/sales`） | 團購系統操作導引（讀取 `public/intro-content/`） |
+| `/invoice` | 手機版統一發票／載具設定互動引導（讀取 `public/invoice-guide/`） |
 
-## 本機啟動
+## 開發與部署
 
-準備好 `.env.local` 後執行：
-
-```bash
-npm ci
-npm run dev
-```
-
-正式建置檢查：
-
-```bash
-npm run build
-```
-
-Windows PowerShell 如果封鎖 `npm.ps1`，請改用 `npm.cmd`。
-
-## 主要頁面
-
-- `/`：LINE LIFF 團購商城
-- `/admin`：商品管理後台
-- `/dm?leaderId=...`：團主紙本商品型錄
-- `/intro`：團購主操作導引
-
-請勿把 `.env.local`、Supabase service role key、管理 PIN 或其他敏感憑證
-提交到 Git。
-
+- **本機開發**：`npm run dev`
+- **正式建置**：`npm run build`
+- **環境變數**（參考 `.env.example`）：`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- **雲端部署**：推送至 `main` 分支即觸發 `cloudbuild.yaml` 建置容器（`Dockerfile`）並部署至 Cloud Run（`asia-east1`）。

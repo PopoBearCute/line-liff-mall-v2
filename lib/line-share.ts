@@ -4,17 +4,6 @@ export const PUBLIC_SITE_ORIGIN = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://cpcmall.shop"
 ).replace(/\/+$/, "");
 
-interface LiffWindowBridge {
-  isInClient?: () => boolean;
-  openWindow?: (params: { url: string; external?: boolean }) => void;
-}
-
-declare global {
-  interface Window {
-    liff?: LiffWindowBridge;
-  }
-}
-
 export function isMobileUserAgent(ua: string, maxTouchPoints = 0): boolean {
   if (!ua) return false;
   if (/Android|iPhone|iPad|iPod|Line\//i.test(ua)) return true;
@@ -83,8 +72,10 @@ export function openExternalIfInLine(pathOrUrl: string): void {
     ? pathOrUrl
     : `${window.location.origin}${pathOrUrl}`;
 
-  if (window.liff?.isInClient?.() && window.liff.openWindow) {
-    window.liff.openWindow({ url: absUrl, external: true });
+  if (typeof navigator !== "undefined" && /Line\//i.test(navigator.userAgent)) {
+    const url = new URL(absUrl);
+    url.searchParams.set("openExternalBrowser", "1");
+    window.location.href = url.toString();
     return;
   }
   window.location.href = pathOrUrl;
