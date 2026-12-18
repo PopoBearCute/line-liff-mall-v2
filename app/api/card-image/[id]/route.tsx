@@ -6,7 +6,35 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const FONT_CACHE_MAX = 100;
+const IMAGE_CACHE_MAX = 50;
+const MAX_PRODUCT_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
+const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png"]);
+
 const fontCache = new Map<string, ArrayBuffer>();
+const imageCache = new Map<string, ArrayBuffer>();
+const inFlightCache = new Map<string, Promise<ArrayBuffer | null>>();
+
+const CACHE_HEADERS = {
+  "Content-Type": "image/png",
+  "Cache-Control":
+    "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+};
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 async function loadNotoSansTcSubset(
   weight: 700 | 900,
@@ -57,9 +85,19 @@ async function fetchProductImageDataUri(imageUrl: string): Promise<string | null
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
-    const rawType = res.headers.get("content-type") || "image/jpeg";
-    const mime = rawType.split(";")[0].trim() || "image/jpeg";
+
+    const rawType = res.headers.get("content-type") || "";
+    const mime = rawType.split(";")[0].trim().toLowerCase();
+    if (!ALLOWED_IMAGE_MIMES.has(mime)) return null;
+
+    const contentLength = Number(res.headers.get("content-length") || 0);
+    if (contentLength > MAX_PRODUCT_IMAGE_BYTES) return null;
+
     const arrayBuffer = await res.arrayBuffer();
+    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > MAX_PRODUCT_IMAGE_BYTES) {
+      return null;
+    }
+
     const base64 = Buffer.from(arrayBuffer).toString("base64");
     return `data:${mime};base64,${base64}`;
   } catch {
@@ -67,17 +105,9 @@ async function fetchProductImageDataUri(imageUrl: string): Promise<string | null
   }
 }
 
-export async function GET(
-  _request: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { id } = await context.params;
-  const omoId = Number(id);
-  const item = await getDmItemById(omoId);
-
-  if (!item) {
-    return new Response("Not found", { status: 404 });
-  }
+async function renderCardPng(omoId: number): Promise<ArrayBuffer | null> {
+  const item = await withTimeout(getDmItemById(omoId), 5000, "getDmItemById");
+  if (!item) return null;
 
   const orig = Number(item.origin_price ?? 0);
   const price = Number(item.group_buy_price ?? 0);
@@ -138,7 +168,7 @@ export async function GET(
     });
   }
 
-  return new ImageResponse(
+  const imgRes = new ImageResponse(
     (
       <div
         style={{
@@ -308,11 +338,53 @@ export async function GET(
       width: 1200,
       height: 630,
       fonts: fonts.length > 0 ? fonts : undefined,
-      headers: {
-        "Content-Type": "image/png",
-        "Cache-Control":
-          "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-      },
     }
   );
+
+  return withTimeout(imgRes.arrayBuffer(), 8000, "ImageResponse");
+}
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const omoId = Number(id);
+  if (!Number.isFinite(omoId)) {
+    return new Response("Invalid id", { status: 400 });
+  }
+
+  const version = new URL(request.url).searchParams.get("v") || "default";
+  const cacheKey = `${omoId}:${version}`;
+
+  const cachedPng = imageCache.get(cacheKey);
+  if (cachedPng) {
+    return new Response(cachedPng, { status: 200, headers: CACHE_HEADERS });
+  }
+
+  let task = inFlightCache.get(cacheKey);
+  if (!task) {
+    task = renderCardPng(omoId).finally(() => {
+      inFlightCache.delete(cacheKey);
+    });
+    inFlightCache.set(cacheKey, task);
+  }
+
+  try {
+    const pngBuffer = await task;
+    if (!pngBuffer) {
+      return new Response("Not found", { status: 404 });
+    }
+
+    if (imageCache.size >= IMAGE_CACHE_MAX) {
+      const oldestKey = imageCache.keys().next().value;
+      if (oldestKey) imageCache.delete(oldestKey);
+    }
+    imageCache.set(cacheKey, pngBuffer);
+
+    return new Response(pngBuffer, { status: 200, headers: CACHE_HEADERS });
+  } catch (err) {
+    console.error(`[card-image] failed for id=${omoId}:`, err);
+    return new Response("Image generation failed", { status: 504 });
+  }
 }
